@@ -72,6 +72,7 @@ void mr_st7789_init(mr_t *mr,
 - `textbuffer`: User-provided buffer for text rendering, one byte per pixel.
   - Minimum size: the bounding box of the largest font used (`width * height` bytes). With a smaller buffer, text is not drawn and the text drawing functions return `false`.
   - A buffer holding two or more bounding boxes sends text in fewer transfers.
+  - The buffer must be zero-filled. Static buffers already are; clear a buffer from `malloc()` or the stack with `memset()`, or use `calloc()`. Text drawing leaves it zero-filled, so don't use it for anything else.
 - `textbuffer_size`: Size of the `textbuffer` in bytes.
 - Callbacks:
   - `sleep_callback`: Delays the processor (in milliseconds).
@@ -169,5 +170,6 @@ mr_send_sequence(&mr, st7565_init_sequence);
 
 ## Troubleshooting
 - **Text not rendering (ST7789/ILI9341)**: Verify that `textbuffer` is large enough. The text drawing functions return `false` when it is too small for the font.
+- **Random pixels around text (ST7789/ILI9341)**: The `textbuffer` was not zero-filled, or something else wrote to it. Clear it with `memset()` before initialization.
 - **Display not responding**: Check callback implementations and ensure the initialization sequence is correct.
 - **SDL window issues**: Confirm the `MCURENDERER_SDL` symbol is defined and SDL libraries are linked.

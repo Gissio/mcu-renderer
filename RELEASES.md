@@ -1,5 +1,17 @@
 # Releases
 
+## 1.0.21
+
+- ST7789/ILI9341: fixed glyphs going missing when the text buffer holds only one font bounding box (the documented minimum). When the buffer filled up, the blank space before the next glyph stayed in the buffer and could leave too little room for the glyph, which was then skipped (e.g. "3" and "7" in "23.7" with 72 px Roboto digits). Blank space between glyphs is now drawn directly, so one bounding box always holds the next glyph. Larger buffers render the same as before.
+- `mr_draw_text()`, `mr_draw_utf8_text()` and `mr_draw_utf16_text()` now return `false` when a glyph extends outside the font's bounding box and is clipped. Glyph pixels outside the text buffer are clipped instead of being written out of bounds.
+- Documentation: the ST7789/ILI9341 text buffer must be zero-filled. Static buffers already are; clear a buffer from `malloc()` or the stack with `memset()`. Text drawing leaves it zero-filled, so it must not be used for anything else.
+- Fixed `mr_send_sequence()` leaving chip select asserted. This affected `mr_st7789_set_display()`, `mr_st7789_set_sleep()`, their ILI9341 and ST7565 equivalents, and custom sequences. It also no longer reads one byte past `MR_END()`.
+- Smaller code: the library code in an ST7789 firmware is 15% smaller on Cortex-M3 (2481 to 2105 bytes) and 11% smaller on Cortex-M0 (2773 to 2471 bytes) at `-Os`, and no longer needs `memcpy()`. Rendering output is unchanged.
+- Documentation: the binary font format is described in [docs/font-format.md](docs/font-format.md).
+- `fontconv`: much faster for large fonts (72 px Roboto takes about 2 seconds instead of several minutes) and simpler code. The generated fonts are identical. A malformed codepoint range such as `0x41-0x42-0x43` is now an error instead of being ignored.
+- `fontconv`: fixed the descent of BDF fonts without a `FONT_DESCENT` property, which had the wrong sign.
+- Added a host regression test for text buffer rendering (`tests/`).
+
 ## 1.0.20
 
 - Replaced the glyph drawing macro templates with plain functions: a glyph run decoder (`mr_get_glyph_run()`) and one glyph drawing function per backend. Rendering output is unchanged.

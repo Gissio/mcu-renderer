@@ -1,0 +1,27 @@
+# Host tests for mcu-renderer
+#
+#   cmake -S tests -B build/tests
+#   cmake --build build/tests
+#   ctest --test-dir build/tests --output-on-failure
+
+cmake_minimum_required(VERSION 3.16)
+
+project(mcu_renderer_tests C)
+
+set(CMAKE_C_STANDARD 99)
+
+enable_testing()
+
+add_executable(textbuffer-test
+    textbuffer-test.c
+    ../src/mcu-renderer.c
+    ../src/mcu-renderer-st7789.c
+)
+
+target_include_directories(textbuffer-test PRIVATE
+    .
+    ../src
+    ../src/mcu-renderer-fonts
+)
+
+add_test(NAME textbuffer-test COMMAND textbuffer-test)

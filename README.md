@@ -10,9 +10,9 @@ mcu-renderer is a lightweight C graphics library designed for microcontrollers (
 - Unified API for monochrome and color displays.
 - Fast, high-quality anti-aliased font rendering.
 - High font compression for efficient storage.
-- Adjustable font bit-depth (1–4 bpp).
+- Adjustable font bit-depth (1–8 bpp).
 - Supports C-strings, UTF-8, and UTF-16 text encoding.
-- Color displays: Requires only a small text buffer (one byte per pixel, at least one character's bounding box).
+- Color displays: Requires only a small text buffer (one byte per pixel, at least the font's bounding box).
 - Monochrome displays: Requires a full framebuffer.
 - SDL graphics support for PC-based testing.
 
@@ -153,6 +153,8 @@ python tools/fontconv.py --help
 
 - For vector fonts, use the `--pixels` parameter to set the number of pixels for rasterizing the [em-square](https://en.wikipedia.org/wiki/Em_(typography)). Adjust to match desired [cap height](https://en.wikipedia.org/wiki/Cap_height).
 - Override cap height, ascent, or descent if the calculated values are inaccurate.
+
+The binary font format is described in [Font format](docs/font-format.md).
 
 ## Determining necessary characters
 
