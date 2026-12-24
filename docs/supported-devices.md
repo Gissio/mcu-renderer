@@ -1,54 +1,55 @@
 # Supported devices
 
-This document outlines the supported display devices for the `mcu-renderer` library, including initialization instructions and configuration details for each.
+This document describes how to set up each display supported by `mcu-renderer`. For drawing, see the [README](../README.md#drawing).
 
-## Overview
+| Device | Header | Drawing memory | Show changes with |
+|---|---|---|---|
+| [ST7789](#st7789-color-lcd) | `mcu-renderer-st7789.h` | Text buffer | Updated as you draw |
+| [ILI9341](#ili9341-color-lcd) | `mcu-renderer-ili9341.h` | Text buffer | Updated as you draw |
+| [ST7565](#st7565-monochrome-lcd) | `mcu-renderer-st7565.h` | Framebuffer | `mr_st7565_refresh_display()` |
+| [SDL](#sdl-pc-testing) | `mcu-renderer-sdl.h` | Framebuffer, allocated by the library, and optional text buffer | `mr_sdl_refresh_display()` |
 
-The `mcu-renderer` library supports multiple display types, including SDL for PC-based testing and hardware displays like ST7789, ILI9341, and ST7565. Each display requires specific initialization functions and configurations, detailed below. Ensure you include the appropriate header file and define necessary preprocessor symbols for your target display.
+## Hardware callbacks
 
-## SDL (PC testing)
+The ST7789, ILI9341 and ST7565 drivers access the hardware through callbacks that you implement:
 
-The SDL backend is ideal for testing graphics output on a PC, simulating various display types.
+| Callback | Signature | Description |
+|---|---|---|
+| `sleep_callback` | `void (uint32_t value)` | Waits for `value` milliseconds. |
+| `set_reset_callback` | `void (bool value)` | `true`: reset line (RESX, RES) low, in reset. `false`: high. |
+| `set_chipselect_callback` | `void (bool value)` | `true`: chip select line (CSX, CS) low, selected. `false`: high. |
+| `set_command_callback` | `void (bool value)` | `true`: command/data line (DCX, DC, A0) low, command. `false`: high, data. |
+| `send_callback` | `void (uint16_t value)` | Sends the lower 8 bits of `value`. |
+| `send16_callback` | `void (uint16_t value)` | Sends 16 bits, high byte first. ST7789 and ILI9341 only. |
 
-### Setup
-- **Include**: `mcu-renderer-sdl.h`
-- **Preprocessor Symbol**: Define `MCURENDERER_SDL` to compile `mcu-renderer-sdl.c`.
+Configure the pins and the SPI peripheral before calling the initialization function. If a send callback returns before the data is sent, for example when using a transmit buffer or DMA, the chip select and command callbacks must wait until the transfer ends before changing their lines.
 
-### Initialization
-Call `mr_sdl_init()` to set up the SDL display:
+## Initialization sequences
+
+The initialization functions reset the display and send only the basic settings. Send any other settings your panel needs, such as inversion, gamma or voltages, with `mr_send_sequence()`:
 
 ```c
-void mr_sdl_init(mr_t *mr,
-                 uint32_t width,
-                 uint32_t height,
-                 enum mr_sdl_display_type_t display_type,
-                 uint32_t upscale,
-                 const char *title);
+static const uint8_t init_sequence[] = {
+    MR_SEND_COMMAND(MR_ST7789_INVON), // Color inversion, for IPS panels
+    MR_END(),
+};
+
+mr_send_sequence(&mr, init_sequence);
 ```
 
-#### Parameters
-- `mr`: Pointer to the `mcu-renderer` context.
-- `width`, `height`: Physical display dimensions in pixels.
-- `display_type`: Specifies the display simulation:
-  - `MR_SDL_DISPLAY_TYPE_COLOR`: Simulates a color display.
-  - `MR_SDL_DISPLAY_TYPE_MONOCHROME`: Simulates a monochrome display.
-- `upscale`: Scaling factor for the SDL window (e.g., `2` doubles the window size).
-- `title`: Window title for the SDL display.
+A sequence is a `uint8_t` array with these entries, and must end with `MR_END()`:
 
-#### Example
-```c
-mr_sdl_init(&mr, 320, 240, MR_SDL_DISPLAY_TYPE_COLOR, 2, "mcu-renderer Test");
-```
+| Entry | Description |
+|---|---|
+| `MR_SEND_COMMAND(value)` | Sends a command byte. |
+| `MR_SEND_DATA(value)` | Sends a data byte. |
+| `MR_SLEEP(value)` | Waits for 0 to 255 milliseconds. |
+| `MR_SET_RESET(value)` | Sets the reset line. |
+| `MR_END()` | Ends the sequence. |
+
+The device headers define the commands of each display controller. See your panel's datasheet for the settings it needs.
 
 ## ST7789 (Color LCD)
-
-The ST7789 is a color LCD display commonly used in embedded systems.
-
-### Setup
-- **Include**: `mcu-renderer-st7789.h`
-
-### Initialization
-Call `mr_st7789_init()` to initialize the display:
 
 ```c
 void mr_st7789_init(mr_t *mr,
@@ -65,65 +66,49 @@ void mr_st7789_init(mr_t *mr,
                     mr_send_callback_t send16_callback);
 ```
 
-#### Parameters
-- `mr`: Pointer to the `mcu-renderer` context.
-- `width`, `height`: Physical display dimensions in pixels.
-- `rotation`: Screen orientation (`mr_display_rotation_t` enum, e.g., `MR_DISPLAY_ROTATION_0`, `MR_DISPLAY_ROTATION_90`).
-- `textbuffer`: User-provided buffer for text rendering, one byte per pixel.
-  - Minimum size: the bounding box of the largest font used (`width * height` bytes). With a smaller buffer, text is not drawn and the text drawing functions return `false`.
-  - A buffer holding two or more bounding boxes sends text in fewer transfers.
-  - The buffer must be zero-filled. Static buffers already are; clear a buffer from `malloc()` or the stack with `memset()`, or use `calloc()`. Text drawing leaves it zero-filled, so don't use it for anything else.
-- `textbuffer_size`: Size of the `textbuffer` in bytes.
-- Callbacks:
-  - `sleep_callback`: Delays the processor (in milliseconds).
-  - `set_reset_callback`: Sets the reset line (RESX or RES).
-  - `set_chipselect_callback`: Sets the chip select line (CS).
-  - `set_command_callback`: Sets the command/data line (DCX, DC, or A0).
-  - `send_callback`: Sends 8-bit data to the display.
-  - `send16_callback`: Sends 16-bit data to the display.
+- `mr`: The `mcu-renderer` instance.
+- `width`, `height`: Physical display size in pixels, before rotation.
+- `rotation`: `MR_DISPLAY_ROTATION_0`, `MR_DISPLAY_ROTATION_90`, `MR_DISPLAY_ROTATION_180` or `MR_DISPLAY_ROTATION_270`. At 90 and 270 degrees, a 240×320 display has 320×240 drawing coordinates.
+- `textbuffer`: Buffer for drawing text, one byte per pixel.
+  - It must hold at least the bounding box of the largest font used (`width * height` bytes). With a smaller buffer, text is not drawn.
+  - A larger buffer sends text in fewer transfers.
+  - It must be zero-filled. Static buffers already are; clear a buffer from `malloc()` or the stack with `memset()`, or use `calloc()`. Text drawing leaves it zero-filled, so don't use it for anything else.
+- `textbuffer_size`: Size of `textbuffer` in bytes.
+- For the callbacks, see [Hardware callbacks](#hardware-callbacks).
 
-#### Post-initialization
-The initialization is minimal. Send a custom initialization sequence using `mr_send_sequence()` after calling `mr_st7789_init()`.
+The display starts in sleep mode and turned off. To avoid showing random pixels, draw the first screen before turning it on:
 
-#### Example
 ```c
-uint8_t textbuffer[2048]; // At least the largest font's bounding box
-mr_st7789_init(&mr, 240, 320, MR_DISPLAY_ROTATION_0, textbuffer, sizeof(textbuffer),
-               sleep_ms, set_reset, set_cs, set_dc, send_8bit, send_16bit);
-mr_send_sequence(&mr, st7789_init_sequence);
+#include "mcu-renderer-st7789.h"
+
+static mr_t mr;
+static uint8_t textbuffer[2048]; // At least the largest font's bounding box
+
+mr_st7789_init(&mr, 240, 320, MR_DISPLAY_ROTATION_0,
+               textbuffer, sizeof(textbuffer),
+               sleep_ms, set_reset, set_chipselect, set_command,
+               send, send16);
+mr_send_sequence(&mr, init_sequence);
+mr_st7789_set_sleep(&mr, false);
+
+// Draw the first screen here
+
+mr_st7789_set_display(&mr, true);
 ```
+
+`mr_st7789_set_sleep()` takes 120 ms to finish. To save power, turn off the display with `mr_st7789_set_display(&mr, false)` and then enter sleep mode with `mr_st7789_set_sleep(&mr, true)`.
 
 ## ILI9341 (Color LCD)
 
-The ILI9341 is similar to the ST7789, with minor differences in setup.
+The ILI9341 uses the ST7789 driver, so everything in the [ST7789](#st7789-color-lcd) section applies. Include `mcu-renderer-ili9341.h` and use these functions, which take the same parameters:
 
-### Setup
-- **Include**: `mcu-renderer-ili9341.h`
+- `mr_ili9341_init()`
+- `mr_ili9341_set_sleep()`
+- `mr_ili9341_set_display()`
 
-### Initialization
-Call `mr_ili9341_init()` with the same parameters as `mr_st7789_init()`.
-
-#### Notes
-- Configuration and callbacks are identical to the ST7789.
-- Post-initialization requires a custom sequence via `mr_send_sequence()`.
-
-#### Example
-```c
-uint8_t textbuffer[2048]; // At least the largest font's bounding box
-mr_ili9341_init(&mr, 240, 320, MR_DISPLAY_ROTATION_0, textbuffer, sizeof(textbuffer),
-                sleep_ms, set_reset, set_cs, set_dc, send_8bit, send_16bit);
-mr_send_sequence(&mr, ili9341_init_sequence);
-```
+Commands for initialization sequences start with `MR_ILI9341_`.
 
 ## ST7565 (Monochrome LCD)
-
-The ST7565 is a monochrome LCD display for low-power applications.
-
-### Setup
-- **Include**: `mcu-renderer-st7565.h`
-
-### Initialization
-Call `mr_st7565_init()` to initialize the display:
 
 ```c
 void mr_st7565_init(mr_t *mr,
@@ -138,38 +123,111 @@ void mr_st7565_init(mr_t *mr,
                     mr_send_callback_t send_callback);
 ```
 
-#### Parameters
-- `mr`: Pointer to the `mcu-renderer` context.
-- `width`, `height`: Physical display dimensions in pixels.
-- `rotation`: Screen orientation (`mr_display_rotation_t` enum).
-- `framebuffer`: User-provided framebuffer.
-  - Size: `(width * (height + 7) / 8)` bytes.
-- Callbacks:
-  - `sleep_callback`: Delays the processor (in milliseconds).
-  - `set_reset_callback`: Sets the reset line (RESX or RES).
-  - `set_chipselect_callback`: Sets the chip select line (CSX or CS).
-  - `set_command_callback`: Sets the command/data line (DCX, DC, or A0).
-  - `send_callback`: Sends 8-bit data to the display.
+- `mr`: The `mcu-renderer` instance.
+- `width`, `height`: Physical display size in pixels. The height must be a multiple of 8.
+- `rotation`: `MR_DISPLAY_ROTATION_0`, `MR_DISPLAY_ROTATION_90`, `MR_DISPLAY_ROTATION_180` or `MR_DISPLAY_ROTATION_270`. At 90 and 270 degrees, a 128×64 display has 64×128 drawing coordinates.
+- `framebuffer`: Buffer of `width * height / 8` bytes.
+- For the callbacks, see [Hardware callbacks](#hardware-callbacks).
 
-#### Post-initialization
-Send a custom initialization sequence using `mr_send_sequence()` after calling `mr_st7565_init()`.
+Drawing changes only the framebuffer. Call `mr_st7565_refresh_display()` to send it to the display:
 
-#### Example
 ```c
-uint8_t framebuffer[1024]; // For 128x64 display
+#include "mcu-renderer-st7565.h"
+
+static mr_t mr;
+static uint8_t framebuffer[128 * 64 / 8];
+
+// Example values: the right ones depend on your panel
+static const uint8_t init_sequence[] = {
+    MR_SEND_COMMAND(MR_ST7565_BIAS_1_9),
+    MR_SEND_COMMAND(MR_ST7565_REGULATIONRATIO_5_0),
+    MR_SEND_COMMAND(MR_ST7565_ELECTRONIC_VOLUME), // Contrast, 0 to 63
+    MR_SEND_COMMAND(32),
+    MR_END(),
+};
+
 mr_st7565_init(&mr, 128, 64, MR_DISPLAY_ROTATION_0, framebuffer,
-               sleep_ms, set_reset, set_cs, set_dc, send_8bit);
-mr_send_sequence(&mr, st7565_init_sequence);
+               sleep_ms, set_reset, set_chipselect, set_command, send);
+mr_send_sequence(&mr, init_sequence);
+
+// Draw the first screen here
+
+mr_st7565_refresh_display(&mr);
+mr_st7565_set_display(&mr, true);
 ```
 
-## Best practices
-- **Framebuffer sizing**: Ensure framebuffers meet minimum size requirements to avoid rendering issues.
-- **Custom initialization**: Always follow initialization calls with `mr_send_sequence()` to configure the display properly.
-- **Callback implementation**: Implement callbacks carefully, ensuring they interact correctly with your hardware's GPIO and communication protocols.
-- **Testing with SDL**: Use the SDL backend to validate rendering logic before deploying to hardware.
+A pixel is on when the most significant bit of its RGB565 color is set, so `MR_COLOR_WHITE` turns pixels on and `MR_COLOR_BLACK` turns them off. Use 1 bpp fonts: the extra levels of anti-aliased fonts can't be shown.
+
+## SDL (PC testing)
+
+The SDL backend shows the display in a window on a PC. It needs SDL2. Define `MCURENDERER_SDL` in your build system to compile `mcu-renderer-sdl.c`.
+
+```c
+void mr_sdl_init(mr_t *mr,
+                 uint32_t width,
+                 uint32_t height,
+                 enum mr_sdl_display_type_t display_type,
+                 uint32_t upscale,
+                 const char *title);
+```
+
+- `mr`: The `mcu-renderer` instance.
+- `width`, `height`: Display size in pixels.
+- `display_type`: `MR_SDL_DISPLAY_TYPE_COLOR` or `MR_SDL_DISPLAY_TYPE_MONOCHROME`.
+- `upscale`: Window scale (for example, `2` doubles the window size).
+- `title`: Window title.
+
+The window stays dark until you turn on both the display and the backlight:
+
+```c
+#include "mcu-renderer-sdl.h"
+
+static mr_t mr;
+
+mr_sdl_init(&mr, 320, 240, MR_SDL_DISPLAY_TYPE_COLOR, 2, "mcu-renderer");
+mr_sdl_set_display(&mr, true);
+mr_sdl_set_backlight(&mr, 255); // 0 to 255
+
+// Draw here
+
+mr_sdl_refresh_display(&mr);
+```
+
+Your program must also handle SDL events, such as closing the window. The [SDL example](../examples/helloworld-sdl) shows how. `mr_sdl_free()` closes the window and frees its memory.
+
+### Text buffer mode
+
+`mr_sdl_init()` draws text directly to a framebuffer. To draw text as on the ST7789 and ILI9341, use `mr_sdl_init_textbuffer()`, which takes a text buffer after the other parameters:
+
+```c
+static uint8_t textbuffer[5000];
+
+mr_sdl_init_textbuffer(&mr, 320, 240, MR_SDL_DISPLAY_TYPE_COLOR, 2, "mcu-renderer",
+                       textbuffer, sizeof(textbuffer));
+```
+
+Text then goes through the same code as on those displays. Use the same [text buffer](../README.md#text-buffer) size as in your firmware to check on the PC that it is large enough for your fonts: if it isn't, the text drawing functions return `false` and the text is missing.
+
+The rest works as in the default mode, including `mr_sdl_refresh_display()`. This mode doesn't run the ST7789 or ILI9341 driver, so it doesn't test their commands, the display rotation or the SPI speed.
+
+### Color conversion
+
+LCD controllers convert RGB565 colors to the panel's 18-bit colors, which needs an extra bit for red and blue. The ST7789 can do this in several ways, set by the EPF bits of its RAMCTRL command. To match them on the PC, define one of these symbols:
+
+| Symbol | Lowest bit of red and blue |
+|---|---|
+| `MCURENDERER_SDL_R0B0_ZERO` | 0 |
+| `MCURENDERER_SDL_R0B0_ONE` | 1 |
+| `MCURENDERER_SDL_R0B0_FROM_R5_B5` | Highest bit of the same color |
+| `MCURENDERER_SDL_R0B0_FROM_G5` (default) | Lowest bit of green |
 
 ## Troubleshooting
-- **Text not rendering (ST7789/ILI9341)**: Verify that `textbuffer` is large enough. The text drawing functions return `false` when it is too small for the font.
-- **Random pixels around text (ST7789/ILI9341)**: The `textbuffer` was not zero-filled, or something else wrote to it. Clear it with `memset()` before initialization.
-- **Display not responding**: Check callback implementations and ensure the initialization sequence is correct.
-- **SDL window issues**: Confirm the `MCURENDERER_SDL` symbol is defined and SDL libraries are linked.
+
+- **Text is missing (ST7789, ILI9341, SDL text buffer mode)**: Check what the text drawing function returns. `false` means that the text buffer is smaller than the font's bounding box, or that a glyph was clipped because it extends outside the bounding box in the font.
+- **Some characters are missing**: The font doesn't include them. See [Converting fonts](../README.md#converting-fonts).
+- **Random pixels around text (ST7789, ILI9341, SDL text buffer mode)**: The text buffer was not zero-filled, or something else wrote to it.
+- **Colors look inverted**: Send the display's color inversion command, such as `MR_ST7789_INVON`.
+- **The display stays blank**: Check that the callbacks use the levels in [Hardware callbacks](#hardware-callbacks), that sleep mode is off and that the display is on. Displays with a backlight also need it turned on.
+- **Changes don't appear (ST7565, SDL)**: Call the refresh function after drawing.
+- **The SDL window is dark**: Call `mr_sdl_set_display()` and `mr_sdl_set_backlight()`.
+- **SDL functions are undefined when linking**: Define `MCURENDERER_SDL` for the whole build and link SDL2.

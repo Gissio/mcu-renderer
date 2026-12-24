@@ -1,6 +1,6 @@
 # Font format
 
-This document describes the binary font format of `mcu-renderer`. The `fontconv` tool in the [tools](../tools) folder writes it, and `mr_set_font()` takes a pointer to it. You only need this document to write your own font converter or font tools; to use fonts, see [Preparing fonts](../README.md#preparing-fonts).
+This document describes the binary font format of `mcu-renderer`. The `fontconv` tool in the [tools](../tools) folder writes it, and `mr_set_font()` takes a pointer to it. You only need this document to write your own font converter or font tools; to use fonts, see [Preparing fonts](../README.md#converting-fonts).
 
 A font is a byte array: a 22-byte header, then blocks of glyphs, then a terminating zero byte.
 

@@ -13,16 +13,30 @@
 
 // Display
 
+#if defined(DISPLAY_TEXTBUFFER)
+// Must hold the bounding box of the largest font
+static uint8_t textbuffer[5000];
+#endif
+
 void init_display(mr_t *mr)
 {
     // Setup display
 #if defined(DISPLAY_MONOCHROME)
-    mr_sdl_init(&mr,
+    mr_sdl_init(mr,
                 DISPLAY_WIDTH,
                 DISPLAY_HEIGHT,
                 MR_SDL_DISPLAY_TYPE_MONOCHROME,
                 2,
                 "mcu-renderer");
+#elif defined(DISPLAY_TEXTBUFFER)
+    mr_sdl_init_textbuffer(mr,
+                           DISPLAY_WIDTH,
+                           DISPLAY_HEIGHT,
+                           MR_SDL_DISPLAY_TYPE_COLOR,
+                           2,
+                           "mcu-renderer",
+                           textbuffer,
+                           sizeof(textbuffer));
 #else
     mr_sdl_init(mr,
                 DISPLAY_WIDTH,

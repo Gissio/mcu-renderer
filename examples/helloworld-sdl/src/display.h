@@ -18,6 +18,9 @@
 // Enable for monochrome output:
 // #define DISPLAY_MONOCHROME
 
+// Enable to draw text through a text buffer, as on the ST7789 and ILI9341:
+// #define DISPLAY_TEXTBUFFER
+
 void init_display(mr_t *mr);
 void set_display(mr_t *mr, bool value);
 void update_display(mr_t *mr);

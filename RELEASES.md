@@ -6,11 +6,15 @@
 - `mr_draw_text()`, `mr_draw_utf8_text()` and `mr_draw_utf16_text()` now return `false` when a glyph extends outside the font's bounding box and is clipped. Glyph pixels outside the text buffer are clipped instead of being written out of bounds.
 - Documentation: the ST7789/ILI9341 text buffer must be zero-filled. Static buffers already are; clear a buffer from `malloc()` or the stack with `memset()`. Text drawing leaves it zero-filled, so it must not be used for anything else.
 - Fixed `mr_send_sequence()` leaving chip select asserted. This affected `mr_st7789_set_display()`, `mr_st7789_set_sleep()`, their ILI9341 and ST7565 equivalents, and custom sequences. It also no longer reads one byte past `MR_END()`.
-- Smaller code: the library code in an ST7789 firmware is 15% smaller on Cortex-M3 (2481 to 2105 bytes) and 11% smaller on Cortex-M0 (2773 to 2471 bytes) at `-Os`, and no longer needs `memcpy()`. Rendering output is unchanged.
+- Smaller code: in a minimal program that draws rectangles and text, the library code at `-Os` for the ST7789 is 16% smaller on Cortex-M3 (2449 to 2065 bytes) and 12% smaller on Cortex-M0 (2449 to 2157 bytes). For the ST7565, it is 12% smaller on Cortex-M3 (1685 to 1475 bytes) and 14% smaller on Cortex-M0 (1747 to 1501 bytes), including the rotation fix below. The library no longer needs `memcpy()` or `memset()`. Rendering output is unchanged, except for the fixes in this list.
 - Documentation: the binary font format is described in [docs/font-format.md](docs/font-format.md).
 - `fontconv`: much faster for large fonts (72 px Roboto takes about 2 seconds instead of several minutes) and simpler code. The generated fonts are identical. A malformed codepoint range such as `0x41-0x42-0x43` is now an error instead of being ignored.
 - `fontconv`: fixed the descent of BDF fonts without a `FONT_DESCENT` property, which had the wrong sign.
 - Added a host regression test for text buffer rendering (`tests/`).
+- ST7565: fixed display rotation. The `rotation` parameter was ignored unless the undocumented `MCURENDERER_DISPLAY_ROTATION` symbol was defined, so drawing at 90 or 270 degrees could write outside the framebuffer. With the symbol defined, rotated output was off by one pixel and could also write outside the framebuffer. Rotation now always works, in the same directions as on the ST7789, and the symbol is no longer used.
+- Added a host regression test for ST7565 rotation (`tests/`).
+- SDL: added `mr_sdl_init_textbuffer()`, which draws text through a text buffer with the same code as the ST7789 and ILI9341, to test text buffer sizes on a PC. `mr_sdl_init()` works as before.
+- SDL example: added the `DISPLAY_TEXTBUFFER` option, and fixed the `DISPLAY_MONOCHROME` option, which passed the wrong pointer to `mr_sdl_init()`.
 
 ## 1.0.20
 
@@ -41,7 +45,7 @@
 
 ## 1.0.16
 
-- API change: old `mr_get_color` renamed to `mr_get_color_rounded` (best for color accuracy).
+- API change: old `mr_get_color` renamed to `mr_get_color_rounding` (best for color accuracy).
 - Added a new `mr_get_color` implementation that converts RGB888→RGB565 using truncation (best for UIs).
 - Improved RGB565→RGB888 conversion in SDL backend.
 
