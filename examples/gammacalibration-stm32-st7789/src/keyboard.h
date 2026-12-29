@@ -2,7 +2,7 @@
  * MCU renderer
  * STM32 keyboard
  *
- * (C) 2023-2025 Gissio
+ * (C) 2023-2026 Gissio
  *
  * License: MIT
  */
@@ -19,6 +19,7 @@ typedef enum
     KEY_RIGHT,
     KEY_UP,
     KEY_DOWN,
+    KEY_NUM,
 } key_t;
 
 void init_keyboard(void);

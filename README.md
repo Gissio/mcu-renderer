@@ -186,6 +186,10 @@ More bits per pixel give smoother edges and larger fonts. On monochrome displays
 
 ![Roboto at 1, 2, 3 and 4 bits per pixel](docs/img/mcu-renderer-bits-per-pixel.png)
 
+### Fonts from version 1
+
+Version 2 uses a new font format, which makes fonts smaller. Fonts converted with version 1 don't work with it, and the library can't detect them: they draw as garbage or can crash. Convert them again with the `fontconv` of version 2. The text looks the same.
+
 ### Converting fonts
 
 The font tools need [Python](https://www.python.org). Install their dependencies with:
@@ -221,31 +225,50 @@ Size in bytes of Roboto with ASCII characters (0x20–0x7E):
 
 | Font                          |   12 px |   24 px |   48 px |   72 px |
 |-------------------------------|--------:|--------:|--------:|--------:|
-| **mcu-renderer (1 bpp)**      |    1477 |    2975 |    6208 |    9663 |
+| **mcu-renderer (1 bpp)**      |    1060 |    1858 |    3319 |    4749 |
 | u8g2 (1 bpp)                  |    1508 |    3039 |    6632 |     N/A |
 | Adafruit_GFX/TFT_eSPI (1 bpp) |    3832 |   14589 |   56677 |  129389 |
-| **mcu-renderer (2 bpp)**      |    2140 |    4364 |    9191 |   14143 |
-| **mcu-renderer (3 bpp)**      |    2911 |    5973 |   12510 |   19403 |
-| **mcu-renderer (4 bpp)**      |    3723 |    7643 |   15937 |   24539 |
+| **mcu-renderer (2 bpp)**      |    1700 |    3114 |    5732 |    8194 |
+| **mcu-renderer (3 bpp)**      |    2324 |    4308 |    8307 |   12013 |
+| **mcu-renderer (4 bpp)**      |    2948 |    5596 |   10965 |   16063 |
 | MCUFont (4 bpp)               |    3125 |    6296 |   12969 |   20045 |
 | TFT_eSPI (vlw)                |    7642 |   19387 |   65833 |  143333 |
 
 ## Build options
 
-Define these symbols in your build system:
+The library works without any options. Define these symbols in your build system to change it:
 
 | Symbol | Effect |
 |---|---|
 | `MCURENDERER_WITHOUT_BITMAP_SUPPORT` | Leaves out `mr_draw_bitmap()` |
 | `MCURENDERER_WITHOUT_IMAGE_SUPPORT` | Leaves out `mr_draw_image()` |
 | `MCURENDERER_SDL` | Compiles the SDL backend |
+| `MCURENDERER_GLYPH_WIDTH_MAX` | Limits the width of glyphs, to make the library smaller and faster |
+
+### Limiting the glyph width
+
+To decode a glyph, the library keeps one row of its pixels on the stack. By default, it packs them into 64 bytes, which is enough for any glyph.
+
+If you define `MCURENDERER_GLYPH_WIDTH_MAX` as the width in pixels of your widest glyph, it uses one byte per pixel instead. The code is 40 to 60 bytes smaller and needs 10 to 20% fewer instructions to draw text. The width of a font's bounding box is a safe value.
+
+Drawing a wider glyph writes past the end of the row, and this isn't checked when drawing. Check your fonts when compiling, for example with C11:
+
+```c
+_Static_assert(FONT_ROBOTOM24_4BPP_BOUNDINGBOX_WIDTH <= MCURENDERER_GLYPH_WIDTH_MAX,
+               "Font too wide for MCURENDERER_GLYPH_WIDTH_MAX");
+```
 
 ## Examples
+
+The Hello world examples greet you in several languages, over a running stopwatch. They show anti-aliased and Unicode text, icons, color fades and updates without flicker.
 
 - [helloworld-sdl](examples/helloworld-sdl): runs on a PC with SDL2.
 - [helloworld-stm32-st7789](examples/helloworld-stm32-st7789): STM32 and ST7789, with PlatformIO and libopencm3.
 - [arduino/helloworld-stm32-st7789](examples/arduino/helloworld-stm32-st7789): STM32 and ST7789, with Arduino.
-- [gammacalibration-stm32-st7789](examples/gammacalibration-stm32-st7789): display gamma calibration.
+
+There is also a tool for new panels:
+
+- [gammacalibration-stm32-st7789](examples/gammacalibration-stm32-st7789): finds the gamma settings of an ST7789 panel, with a test pattern and four keys.
 
 ## Tests
 

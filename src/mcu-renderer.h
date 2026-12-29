@@ -110,13 +110,13 @@ void mr_draw_rectangle_framebuffer_color(mr_t *mr,
 
 typedef struct
 {
+    // Arithmetic decoder
     const uint8_t *data;
-    uint8_t bit_index;
-} mr_bitstream_t;
+    uint32_t range;
+    uint32_t code;
 
-typedef struct
-{
-    mr_bitstream_t bitstream;
+    // Probabilities of the pixels
+    const uint8_t *probabilities;
 
     int8_t boundingbox_left;
     int8_t boundingbox_bottom;

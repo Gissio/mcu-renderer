@@ -25,6 +25,7 @@
 
 #include "font_robotoM12_4bpp.h"
 #include "font_robotoM36_2bpp.h"
+#include "font_robotoM72_1bpp.h"
 
 #define DISPLAY_WIDTH 240
 #define DISPLAY_HEIGHT 320
@@ -215,6 +216,13 @@ static const char *const text_strings[] = {
     NULL,
 };
 
+// Glyphs up to 91 pixels wide
+static const char *const wide_strings[] = {
+    "@W",
+    "%Mm",
+    NULL,
+};
+
 static const font_case_t font_cases[] = {
     {"robotoM72 digits 4bpp",
      font_robotoM72_digits_4bpp,
@@ -231,6 +239,11 @@ static const font_case_t font_cases[] = {
      FONT_ROBOTOM12_4BPP_BOUNDINGBOX_WIDTH,
      FONT_ROBOTOM12_4BPP_BOUNDINGBOX_HEIGHT,
      text_strings},
+    {"robotoM72 1bpp",
+     font_robotoM72_1bpp,
+     FONT_ROBOTOM72_1BPP_BOUNDINGBOX_WIDTH,
+     FONT_ROBOTOM72_1BPP_BOUNDINGBOX_HEIGHT,
+     wide_strings},
 };
 
 typedef struct
@@ -421,7 +434,7 @@ static void test_font(const font_case_t *font_case)
                          &placement->offset);
 
             // Guard against vacuous passes: visible text must produce ink
-            if ((p == 0) && strpbrk(*str, "0123456789.-AHWfjy"))
+            if ((p == 0) && strpbrk(*str, "0123456789.-AHWfjy@%Mm"))
             {
                 uint32_t ink = 0;
                 for (uint32_t i = 0; i < DISPLAY_WIDTH * DISPLAY_HEIGHT; i++)

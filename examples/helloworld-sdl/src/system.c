@@ -7,6 +7,8 @@
  * License: MIT
  */
 
+#include "SDL.h"
+
 #include "system.h"
 
 void init_system(void)
@@ -15,4 +17,10 @@ void init_system(void)
 
 void sleep(uint32_t value)
 {
+    SDL_Delay(value);
+}
+
+uint32_t get_time(void)
+{
+    return SDL_GetTicks();
 }

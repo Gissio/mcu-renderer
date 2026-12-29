@@ -1,11 +1,25 @@
 # Releases
 
+## 2.0.0
+
+**Fonts must be converted again.** The font format has changed, and fonts converted with version 1 don't work with this version: they draw as garbage or can crash. Convert your fonts again with this version's `fontconv`, using the same options, and rebuild. The bundled fonts are already converted. Text looks exactly the same, and the drawing functions haven't changed.
+
+- Smaller fonts: glyphs are now compressed with an arithmetic coder that uses the neighboring pixels to predict each pixel. The bundled Roboto fonts are 20% to 51% smaller: the 24 px font goes from 7643 to 5596 bytes at 4 bpp, and from 2975 to 1858 bytes at 1 bpp. Large fonts gain the most. Each font now includes its probability tables, so fonts with only a few small glyphs can grow slightly (the battery icons go from 499 to 514 bytes).
+- Drawing text takes more processor time, as the new format needs more work per pixel: on a Cortex-M3, about 3 times the instructions for large numbers and 2 times for small text. In exchange, the code is only about 120 bytes larger.
+- Added the `MCURENDERER_GLYPH_WIDTH_MAX` build option, which limits the width of glyphs to make the library smaller and faster (see [Limiting the glyph width](README.md#limiting-the-glyph-width)).
+- `fontconv`: checks every glyph after encoding it, and reports an error when a glyph is larger than the format allows (255 pixels wide or high). Previously, such glyphs were converted incorrectly.
+- The bundled fonts now have the `[FONTNAME]_SIZE` define that `fontconv` has written since 1.0.14.
+- Removed the `mr_bitstream_t` type, and changed the fields of `mr_glyph_t` used for decoding. This only affects code that reads glyph data directly.
+- Documentation: updated the [font format](docs/font-format.md), the font size table and the images.
+- New Hello world examples: greetings in several languages that fade in and out, over a running stopwatch. They show Unicode text, a font with only the characters it needs, and updates without flicker.
+- Rewrote the [gamma calibration tool](examples/gammacalibration-stm32-st7789). It now has patches to compare with gamma 2.2, shows the register values to copy to your firmware, and has instructions. This also fixes the previous version, whose settings didn't reach the display since 1.0.21, and which changed the wrong bits of V36, V63, JP0 and JP1.
+
 ## 1.0.21
 
 - ST7789/ILI9341: fixed glyphs going missing when the text buffer holds only one font bounding box (the documented minimum). When the buffer filled up, the blank space before the next glyph stayed in the buffer and could leave too little room for the glyph, which was then skipped (e.g. "3" and "7" in "23.7" with 72 px Roboto digits). Blank space between glyphs is now drawn directly, so one bounding box always holds the next glyph. Larger buffers render the same as before.
 - `mr_draw_text()`, `mr_draw_utf8_text()` and `mr_draw_utf16_text()` now return `false` when a glyph extends outside the font's bounding box and is clipped. Glyph pixels outside the text buffer are clipped instead of being written out of bounds.
 - Documentation: the ST7789/ILI9341 text buffer must be zero-filled. Static buffers already are; clear a buffer from `malloc()` or the stack with `memset()`. Text drawing leaves it zero-filled, so it must not be used for anything else.
-- Fixed `mr_send_sequence()` leaving chip select asserted. This affected `mr_st7789_set_display()`, `mr_st7789_set_sleep()`, their ILI9341 and ST7565 equivalents, and custom sequences. It also no longer reads one byte past `MR_END()`.
+- Fixed `mr_send_sequence()` leaving chip select asserted. This affected `mr_st7789_set_display()`, `mr_st7789_set_sleep()`, their ILI9341 and ST7565 equivalents, and custom sequences. It also no longer reads one byte past `MR_END()`. If your code calls `mr_send_command()` or `mr_send_data()` directly, it must now assert chip select itself with `mr_set_chipselect()`, or use `mr_send_sequence()` instead. Otherwise, the display ignores the data.
 - Smaller code: in a minimal program that draws rectangles and text, the library code at `-Os` for the ST7789 is 16% smaller on Cortex-M3 (2449 to 2065 bytes) and 12% smaller on Cortex-M0 (2449 to 2157 bytes). For the ST7565, it is 12% smaller on Cortex-M3 (1685 to 1475 bytes) and 14% smaller on Cortex-M0 (1747 to 1501 bytes), including the rotation fix below. The library no longer needs `memcpy()` or `memset()`. Rendering output is unchanged, except for the fixes in this list.
 - Documentation: the binary font format is described in [docs/font-format.md](docs/font-format.md).
 - `fontconv`: much faster for large fonts (72 px Roboto takes about 2 seconds instead of several minutes) and simpler code. The generated fonts are identical. A malformed codepoint range such as `0x41-0x42-0x43` is now an error instead of being ignored.

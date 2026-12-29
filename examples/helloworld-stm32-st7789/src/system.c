@@ -39,6 +39,11 @@ void init_system(void)
     rcc_periph_clock_enable(RCC_GPIOC);
 }
 
+uint32_t get_time(void)
+{
+    return system_current_tick;
+}
+
 void sleep(uint32_t value)
 {
     uint32_t start_tick = system_current_tick;

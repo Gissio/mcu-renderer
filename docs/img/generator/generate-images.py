@@ -33,11 +33,11 @@ FONT_LIST = [
 
 # Bytes, for Roboto 48 px with ASCII characters. Keep in sync with README.md
 FONT_SIZES = [
-    ('mcu-renderer (1 bpp)', 6208),
+    ('mcu-renderer (1 bpp)', 3319),
+    ('mcu-renderer (2 bpp)', 5732),
     ('u8g2 (1 bpp)', 6632),
-    ('mcu-renderer (2 bpp)', 9191),
+    ('mcu-renderer (4 bpp)', 10965),
     ('MCUFont (4 bpp)', 12969),
-    ('mcu-renderer (4 bpp)', 15937),
     ('Adafruit_GFX/TFT_eSPI (1 bpp)', 56677),
     ('TFT_eSPI (vlw)', 65833),
 ]

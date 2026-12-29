@@ -13,6 +13,11 @@ add_definitions(-D MCURENDERER_SDL)
 
 add_executable(sdl_example ${sources} ${mcu_renderer_sources})
 
+if(MSVC)
+    # The greetings are UTF-8
+    target_compile_options(sdl_example PRIVATE /utf-8)
+endif()
+
 target_include_directories(sdl_example PRIVATE ../../src ../../fonts)
 target_link_libraries(sdl_example
 PRIVATE

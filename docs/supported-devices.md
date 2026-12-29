@@ -225,6 +225,7 @@ LCD controllers convert RGB565 colors to the panel's 18-bit colors, which needs 
 
 - **Text is missing (ST7789, ILI9341, SDL text buffer mode)**: Check what the text drawing function returns. `false` means that the text buffer is smaller than the font's bounding box, or that a glyph was clipped because it extends outside the bounding box in the font.
 - **Some characters are missing**: The font doesn't include them. See [Converting fonts](../README.md#converting-fonts).
+- **Text draws as garbage or the program crashes**: The font was converted with version 1. [Convert it again](../README.md#fonts-from-version-1). If you defined `MCURENDERER_GLYPH_WIDTH_MAX`, check that no glyph is wider.
 - **Random pixels around text (ST7789, ILI9341, SDL text buffer mode)**: The text buffer was not zero-filled, or something else wrote to it.
 - **Colors look inverted**: Send the display's color inversion command, such as `MR_ST7789_INVON`.
 - **The display stays blank**: Check that the callbacks use the levels in [Hardware callbacks](#hardware-callbacks), that sleep mode is off and that the display is on. Displays with a backlight also need it turned on.

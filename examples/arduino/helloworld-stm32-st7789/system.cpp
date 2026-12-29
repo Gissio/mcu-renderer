@@ -17,4 +17,10 @@ void init_system(void)
 
 void sleep(uint32_t value)
 {
+  delay(value);
+}
+
+uint32_t get_time(void)
+{
+  return millis();
 }

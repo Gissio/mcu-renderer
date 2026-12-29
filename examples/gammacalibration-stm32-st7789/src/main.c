@@ -1,236 +1,327 @@
 /*
  * MCU renderer example
- * Gamma calibration demo
+ * ST7789 gamma calibration
  *
- * (C) 2023-2025 Gissio
+ * Shows a test pattern while you change the gamma settings with four keys, and
+ * then the register values to copy to your firmware. See README.md.
+ *
+ * (C) 2023-2026 Gissio
  *
  * License: MIT
  */
 
+#include <stdbool.h>
 #include <stdint.h>
-#include <string.h>
 
 #include "display.h"
+#include "gamma.h"
 #include "keyboard.h"
 #include "system.h"
 
-#include "mcu-renderer-fonts/font_robotoM24_4bpp.h"
+#include "mcu-renderer-fonts/font_robotoM12_4bpp.h"
+#include "mcu-renderer-fonts/font_robotoM18_4bpp.h"
 
-#define GRADIENT_HEIGHT ((DISPLAY_HEIGHT - 40) / 4)
+#define LEVEL_NUM 64
 
-struct gamma_entry
+// Screen layout, from top to bottom
+#define PATCH_NUM 8
+#define PATCH_WIDTH (DISPLAY_WIDTH / PATCH_NUM)
+#define PATCH_HEIGHT 80
+#define STRIPES_WIDTH 24
+#define STRIPES_HEIGHT 48
+
+#define RAMP_Y PATCH_HEIGHT
+#define RAMP_HEIGHT 22
+#define RAMP_NUM 4
+
+#define SAMPLE_Y (RAMP_Y + RAMP_NUM * RAMP_HEIGHT)
+#define SAMPLE_HEIGHT 32
+
+#define STATUS_Y (SAMPLE_Y + SAMPLE_HEIGHT)
+#define STATUS_HEIGHT (DISPLAY_HEIGHT - STATUS_Y)
+
+// Times in milliseconds
+#define KEY_DEBOUNCE_TIME 20
+#define KEY_REPEAT_DELAY 400
+#define KEY_REPEAT_TIME 80
+
+// The solid gray has the average light of the two stripe grays at gamma 2.2.
+// Levels go from 0 to 63.
+static const struct
 {
-    const char *label;
-    uint8_t profile_index;
-    uint8_t bit_num;
-    uint8_t bit_offset;
+    uint8_t light_stripe;
+    uint8_t dark_stripe;
+    uint8_t solid;
+} patches[PATCH_NUM] = {
+    {15, 2, 11},
+    {24, 7, 18},
+    {31, 7, 23},
+    {41, 4, 30},
+    {49, 7, 36},
+    {60, 17, 45},
+    {63, 34, 51},
+    {63, 50, 57},
 };
 
-struct gamma_entry gamma_entries[] = {
-    {"V0P", 0, 4, 0},
-    {"V0N", 0 + 14, 4, 0},
-    {"V1P", 1, 6, 0},
-    {"V1N", 1 + 14, 6, 0},
-    {"V2P", 2, 6, 0},
-    {"V2N", 2 + 14, 6, 0},
-    {"V4P", 3, 5, 0},
-    {"V4N", 3 + 14, 5, 0},
-    {"V6P", 4, 5, 0},
-    {"V6N", 4 + 14, 5, 0},
-    {"V13P", 5, 4, 0},
-    {"V13N", 5 + 14, 4, 0},
-    {"V20P", 6, 7, 0},
-    {"V20N", 6 + 14, 7, 0},
-    {"V27P", 7, 3, 0},
-    {"V27N", 7 + 14, 3, 0},
-    {"V36P", 7, 3, 4},
-    {"V36N", 7 + 14, 3, 4},
-    {"V43P", 8, 7, 0},
-    {"V43N", 8 + 14, 7, 0},
-    {"V50P", 9, 4, 0},
-    {"V50N", 9 + 14, 4, 0},
-    {"V57P", 10, 5, 0},
-    {"V57N", 10 + 14, 5, 0},
-    {"V59P", 11, 5, 0},
-    {"V59N", 11 + 14, 5, 0},
-    {"V61P", 12, 6, 0},
-    {"V61N", 12 + 14, 6, 0},
-    {"V62P", 13, 6, 0},
-    {"V62N", 13 + 14, 6, 0},
-    {"V63P", 0, 4, 4},
-    {"V63N", 0 + 14, 4, 4},
-    {"JP0P", 5, 2, 4},
-    {"JP0N", 5 + 14, 2, 4},
-    {"JP1P", 9, 2, 4},
-    {"JP1N", 9 + 14, 2, 4},
-};
+static mr_t mr;
 
-#define GAMMA_ENTRY_NUM (sizeof(gamma_entries) / sizeof(struct gamma_entry))
-
-uint8_t gamma_profile[14 * 2] = {
-    0xd0, 0x00, 0x02, 0x07, 0x0b, 0x1a, 0x31, 0x54, 0x40, 0x29, 0x12, 0x12, 0x12, 0x17,
-    0xd0, 0x00, 0x02, 0x07, 0x05, 0x25, 0x2d, 0x44, 0x44, 0x1c, 0x18, 0x16, 0x1c, 0x1d};
-
-void strcat_uint8(char *text, uint8_t value);
-
-void strcat_uint8(char *text, uint8_t value)
+static mr_color_t get_gray(uint32_t level)
 {
-    uint32_t index = strlen(text);
-
-    uint8_t digit;
-
-    digit = value / 100;
-    if (digit)
-    {
-        text[index++] = '0' + digit;
-        value -= 100 * digit;
-    }
-
-    digit = value / 10;
-    if (digit)
-    {
-        text[index++] = '0' + digit;
-        value -= 10 * digit;
-    }
-
-    digit = value;
-    text[index++] = '0' + digit;
-
-    text[index] = '\0';
+    return ((level >> 1) << 11) | (level << 5) | (level >> 1);
 }
 
-// Main
-
-int main(void)
+static void draw_rectangle(int16_t x, int16_t y, int16_t width, int16_t height,
+                           mr_color_t color)
 {
-    mr_t mr;
+    mr_rectangle_t rectangle = {x, y, width, height};
 
-    init_system();
-    init_display(&mr);
-    init_keyboard();
+    mr_set_fill_color(&mr, color);
+    mr_draw_rectangle(&mr, &rectangle);
+}
 
-    // Draw color gradients
-    mr_rectangle_t rectangle = {
-        0, 0,
-        1, GRADIENT_HEIGHT};
+// Draws text centered in a rectangle, in the current colors
+static void draw_text(const char *text, const uint8_t *font,
+                      int16_t x, int16_t y, int16_t width, int16_t height)
+{
+    mr_set_font(&mr, font);
 
-    for (uint32_t x = 0; x < DISPLAY_WIDTH; x++)
+    mr_rectangle_t rectangle = {x, y, width, height};
+    mr_point_t offset = {(width - mr_get_text_width(&mr, text)) / 2,
+                         (height - mr_get_line_height(&mr)) / 2};
+    mr_draw_text(&mr, text, &rectangle, &offset);
+}
+
+// Stripes surrounded by a solid gray. Seen from a distance, the stripes blend and
+// match the solid gray when the gamma is 2.2.
+static void draw_patches(void)
+{
+    // The stripes are horizontal because the panel, which is mounted sideways,
+    // then keeps the voltage of each column constant and shows exact levels
+    static uint8_t stripes[STRIPES_HEIGHT][STRIPES_WIDTH / 8];
+    for (uint32_t y = 0; y < STRIPES_HEIGHT; y += 2)
+        for (uint32_t x = 0; x < STRIPES_WIDTH / 8; x++)
+            stripes[y][x] = 0xff;
+
+    const int16_t margin_x = (PATCH_WIDTH - STRIPES_WIDTH) / 2;
+    const int16_t margin_y = (PATCH_HEIGHT - STRIPES_HEIGHT) / 2;
+
+    for (uint32_t i = 0; i < PATCH_NUM; i++)
     {
-        rectangle.x = x;
+        int16_t x = i * PATCH_WIDTH;
+        mr_color_t solid = get_gray(patches[i].solid);
 
-        uint32_t value = x * 64 / DISPLAY_WIDTH;
-        mr_color_t red = (value >> 1) << 11;
-        mr_color_t green = value << 5;
-        mr_color_t blue = (value >> 1);
+        draw_rectangle(x, 0, PATCH_WIDTH, margin_y, solid);
+        draw_rectangle(x, margin_y, margin_x, STRIPES_HEIGHT, solid);
+        draw_rectangle(x + PATCH_WIDTH - margin_x, margin_y,
+                       margin_x, STRIPES_HEIGHT, solid);
+        draw_rectangle(x, PATCH_HEIGHT - margin_y, PATCH_WIDTH, margin_y, solid);
 
-        rectangle.y = 0 * GRADIENT_HEIGHT;
-        mr_set_fill_color(&mr, red);
-        mr_draw_rectangle(&mr, &rectangle);
-
-        rectangle.y = 1 * GRADIENT_HEIGHT;
-        mr_set_fill_color(&mr, green);
-        mr_draw_rectangle(&mr, &rectangle);
-
-        rectangle.y = 2 * GRADIENT_HEIGHT;
-        mr_set_fill_color(&mr, blue);
-        mr_draw_rectangle(&mr, &rectangle);
-
-        rectangle.y = 3 * GRADIENT_HEIGHT;
-        mr_set_fill_color(&mr, red | green | blue);
-        mr_draw_rectangle(&mr, &rectangle);
+        mr_rectangle_t rectangle = {x + margin_x, margin_y,
+                                    STRIPES_WIDTH, STRIPES_HEIGHT};
+        mr_set_stroke_color(&mr, get_gray(patches[i].light_stripe));
+        mr_set_fill_color(&mr, get_gray(patches[i].dark_stripe));
+        mr_draw_bitmap(&mr, &rectangle, stripes[0]);
     }
+}
 
-    const mr_rectangle_t text_rectangle = {
-        0, 4 * GRADIENT_HEIGHT,
-        DISPLAY_WIDTH, DISPLAY_HEIGHT - 4 * GRADIENT_HEIGHT};
+// Gray, red, green and blue, from dark to light
+static void draw_ramps(void)
+{
+    static const mr_color_t masks[RAMP_NUM] = {0xffff, 0xf800, 0x07e0, 0x001f};
+    const int16_t width = DISPLAY_WIDTH / LEVEL_NUM;
 
-    int32_t gamma_entry_index = 0;
+    for (uint32_t i = 0; i < RAMP_NUM; i++)
+        for (uint32_t level = 0; level < LEVEL_NUM; level++)
+            draw_rectangle(level * width, RAMP_Y + i * RAMP_HEIGHT,
+                           width, RAMP_HEIGHT, get_gray(level) & masks[i]);
+}
+
+// Anti-aliased text, light on dark and dark on light
+static void draw_samples(void)
+{
+    const int16_t width = DISPLAY_WIDTH / 2;
+
+    mr_set_stroke_color(&mr, MR_COLOR_WHITE);
+    mr_set_fill_color(&mr, MR_COLOR_BLACK);
+    draw_text("Smooth text 123", font_robotoM12_4bpp,
+              0, SAMPLE_Y, width, SAMPLE_HEIGHT);
+
+    mr_set_stroke_color(&mr, MR_COLOR_BLACK);
+    mr_set_fill_color(&mr, MR_COLOR_WHITE);
+    draw_text("Smooth text 123", font_robotoM12_4bpp,
+              width, SAMPLE_Y, width, SAMPLE_HEIGHT);
+}
+
+// Writes a number from 0 to 127 and returns the end of the text
+static char *write_number(char *text, uint32_t value)
+{
+    if (value >= 100)
+        *text++ = '0' + value / 100;
+    if (value >= 10)
+        *text++ = '0' + (value / 10) % 10;
+    *text++ = '0' + value % 10;
+    *text = '\0';
+
+    return text;
+}
+
+// Name and positive and negative values of the selected parameter
+static void draw_status(uint32_t index)
+{
+    char positive[8] = "P ";
+    char negative[8] = "N ";
+    write_number(positive + 2, get_gamma(index, GAMMA_POSITIVE));
+    write_number(negative + 2, get_gamma(index, GAMMA_NEGATIVE));
+
+    const char *texts[] = {get_gamma_name(index), positive, negative};
+    const int16_t width = DISPLAY_WIDTH / 4;
+
+    mr_set_stroke_color(&mr, MR_COLOR_YELLOW);
+    mr_set_fill_color(&mr, MR_COLOR_BLACK);
+    draw_text(texts[0], font_robotoM18_4bpp,
+              0, STATUS_Y, 2 * width, STATUS_HEIGHT);
+    mr_set_stroke_color(&mr, MR_COLOR_WHITE);
+    for (uint32_t i = 1; i < 3; i++)
+        draw_text(texts[i], font_robotoM18_4bpp,
+                  (1 + i) * width, STATUS_Y, width, STATUS_HEIGHT);
+}
+
+// Register values, in hexadecimal and in the order in which they are sent
+static void draw_registers(void)
+{
+    static const char *const names[] = {"PVGAMCTRL (0xE0)", "NVGAMCTRL (0xE1)"};
+    static const char digits[] = "0123456789ABCDEF";
+    const int16_t line_height = DISPLAY_HEIGHT / (3 * GAMMA_POLARITY_NUM);
+    const uint32_t line_registers = GAMMA_REGISTER_NUM / 2;
+
+    int16_t y = 0;
+
+    mr_set_fill_color(&mr, MR_COLOR_BLACK);
+
+    for (uint32_t i = 0; i < GAMMA_POLARITY_NUM; i++)
+    {
+        mr_set_stroke_color(&mr, MR_COLOR_YELLOW);
+        draw_text(names[i], font_robotoM12_4bpp, 0, y, DISPLAY_WIDTH, line_height);
+        y += line_height;
+
+        mr_set_stroke_color(&mr, MR_COLOR_WHITE);
+        for (uint32_t j = 0; j < GAMMA_REGISTER_NUM; j += line_registers)
+        {
+            char text[3 * GAMMA_REGISTER_NUM / 2];
+            char *end = text;
+
+            for (uint32_t k = 0; k < line_registers; k++)
+            {
+                uint8_t value = gamma_registers[i][j + k];
+
+                *end++ = digits[value >> 4];
+                *end++ = digits[value & 0xf];
+                *end++ = ' ';
+            }
+            end[-1] = '\0'; // Replaces the last space
+
+            draw_text(text, font_robotoM18_4bpp, 0, y, DISPLAY_WIDTH, line_height);
+            y += line_height;
+        }
+    }
+}
+
+// Waits for a key press. A key that is held down repeats
+static key_t wait_key(void)
+{
+    static key_t key;
+    static uint32_t repeat_time; // 0: no key was pressed yet
+
+    if (repeat_time)
+    {
+        for (uint32_t time = 0; get_key_down(key); time++)
+        {
+            if (time >= repeat_time)
+            {
+                repeat_time = KEY_REPEAT_TIME;
+                return key;
+            }
+            sleep(1);
+        }
+        sleep(KEY_DEBOUNCE_TIME);
+    }
 
     while (true)
     {
-        // Draw text bar
-        mr_send_command(&mr, MR_ST7789_PVGAMCTRL);
-        for (uint32_t i = 0; i < 14; i++)
-            mr_send_data(&mr, gamma_profile[i]);
-        mr_send_command(&mr, MR_ST7789_NVGAMCTRL);
-        for (uint32_t i = 14; i < 28; i++)
-            mr_send_data(&mr, gamma_profile[i]);
-
-        uint8_t value = gamma_profile[gamma_entries[gamma_entry_index].profile_index];
-        uint8_t bit_offset = gamma_entries[gamma_entry_index].bit_offset;
-        uint8_t mask = (1 << gamma_entries[gamma_entry_index].bit_num) - 1;
-        value >>= bit_offset;
-        value &= mask;
-
-        char text[16];
-        strcpy(text, gamma_entries[gamma_entry_index].label);
-        strcat(text, "=");
-        strcat_uint8(text, value);
-
-        mr_set_font(&mr, font_robotoM24_4bpp);
-        mr_set_fill_color(&mr, mr_get_color(0x000000));
-        mr_set_stroke_color(&mr, mr_get_color(0xffffff));
-
-        const mr_point_t textOffset = {
-            (DISPLAY_WIDTH - mr_get_text_width(&mr, text)) / 2, 0};
-
-        mr_draw_text(&mr, text, &text_rectangle, &textOffset);
-
-        set_display(&mr, true);
-
-        // Wait for keyboard event
-        while (get_key_down(KEY_LEFT) ||
-               get_key_down(KEY_RIGHT) ||
-               get_key_down(KEY_UP) ||
-               get_key_down(KEY_DOWN))
+        for (key = 0; key < KEY_NUM; key++)
         {
-            sleep(50);
+            if (get_key_down(key))
+            {
+                sleep(KEY_DEBOUNCE_TIME);
+                repeat_time = KEY_REPEAT_DELAY;
+                return key;
+            }
+        }
+        sleep(1);
+    }
+}
+
+static void draw_pattern(void)
+{
+    draw_patches();
+    draw_ramps();
+    draw_samples();
+}
+
+int main(void)
+{
+    // The page after the last parameter shows the registers
+    const uint32_t registers_page = GAMMA_PARAMETER_NUM;
+    const uint32_t page_num = GAMMA_PARAMETER_NUM + 1;
+    uint32_t page = 0;
+
+    init_system();
+    init_keyboard();
+    init_display(&mr);
+
+    send_gamma(&mr);
+    draw_pattern();
+    draw_status(page);
+    set_display(&mr, true);
+
+    while (true)
+    {
+        uint32_t last_page = page;
+
+        switch (wait_key())
+        {
+        case KEY_LEFT:
+            page = (page + page_num - 1) % page_num;
+            break;
+
+        case KEY_RIGHT:
+            page = (page + 1) % page_num;
+            break;
+
+        case KEY_UP:
+            if (page != registers_page)
+                change_gamma(page, 1);
+            break;
+
+        case KEY_DOWN:
+            if (page != registers_page)
+                change_gamma(page, -1);
+            break;
+
+        default:
+            break;
         }
 
-        // Handle keyboard event
-        while (true)
+        if (page == registers_page)
         {
-            if (get_key_down(KEY_LEFT))
-            {
-                gamma_entry_index--;
-                if (gamma_entry_index < 0)
-                    gamma_entry_index = GAMMA_ENTRY_NUM - 1;
-
-                break;
-            }
-
-            if (get_key_down(KEY_RIGHT))
-            {
-                gamma_entry_index++;
-                if (gamma_entry_index >= (int32_t)GAMMA_ENTRY_NUM)
-                    gamma_entry_index = 0;
-
-                break;
-            }
-
-            if (get_key_down(KEY_UP))
-            {
-                value++;
-                value &= mask;
-                value <<= bit_offset;
-                gamma_profile[gamma_entries[gamma_entry_index].profile_index] &= ~mask;
-                gamma_profile[gamma_entries[gamma_entry_index].profile_index] |= value;
-
-                break;
-            }
-
-            if (get_key_down(KEY_DOWN))
-            {
-                value--;
-                value &= mask;
-                value <<= bit_offset;
-                gamma_profile[gamma_entries[gamma_entry_index].profile_index] &= ~mask;
-                gamma_profile[gamma_entries[gamma_entry_index].profile_index] |= value;
-
-                break;
-            }
-
-            sleep(50);
+            if (last_page != registers_page)
+                draw_registers();
+            continue;
         }
+
+        send_gamma(&mr);
+        if (last_page == registers_page)
+            draw_pattern();
+        draw_status(page);
     }
 }

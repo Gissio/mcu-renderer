@@ -26,6 +26,25 @@ target_include_directories(textbuffer-test PRIVATE
 
 add_test(NAME textbuffer-test COMMAND textbuffer-test)
 
+# The same test, with the glyph width limited to that of the widest glyph
+add_executable(textbuffer-glyph-width-max-test
+    textbuffer-test.c
+    ../src/mcu-renderer.c
+    ../src/mcu-renderer-st7789.c
+)
+
+target_compile_definitions(textbuffer-glyph-width-max-test PRIVATE
+    MCURENDERER_GLYPH_WIDTH_MAX=91
+)
+
+target_include_directories(textbuffer-glyph-width-max-test PRIVATE
+    .
+    ../src
+    ../src/mcu-renderer-fonts
+)
+
+add_test(NAME textbuffer-glyph-width-max-test COMMAND textbuffer-glyph-width-max-test)
+
 add_executable(st7565-test
     st7565-test.c
     ../src/mcu-renderer.c

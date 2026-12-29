@@ -18,4 +18,7 @@ void init_system(void);
 
 void sleep(uint32_t value);
 
+// Returns the time since startup, in milliseconds
+uint32_t get_time(void);
+
 #endif
